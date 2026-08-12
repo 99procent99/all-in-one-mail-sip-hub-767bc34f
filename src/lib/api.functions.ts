@@ -32,11 +32,12 @@ const kindSchema = z.enum(["sip", "smtp", "imap", "mail_domain", "dns"]);
 
 export const fetchSession = createServerFn({ method: "GET" }).handler(async () => {
   const user = await getSessionUser();
-  let setupRequired = false;
+  let setupRequired = true;
   try {
     setupRequired = await needsBootstrap();
   } catch {
-    setupRequired = false;
+    // No database reachable yet — first-run setup must be completed.
+    setupRequired = true;
   }
   return { user, setupRequired };
 });
