@@ -123,7 +123,7 @@ export const saveIntegrationFn = createServerFn({ method: "POST" })
       })
       .parse(d),
   )
-  .handler(async ({ data }) => saveIntegration(data));
+  .handler(async ({ data }) => saveIntegration(data as never));
 
 export const deleteIntegrationFn = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
