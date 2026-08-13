@@ -1,92 +1,125 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { ClientOnly } from "@tanstack/react-router";
 import { AppShell } from "@/components/app-shell";
-import { EmptyState, Metric, Panel } from "@/components/section";
-import { StatusPill } from "@/components/status-dot";
-import { fetchIntegrations } from "@/lib/api.functions";
-import { useSession } from "@/hooks/use-session";
-import { can } from "@/lib/permissions";
+import { Metric, Panel } from "@/components/section";
+import { Softphone } from "@/components/softphone";
+import { SipSettings } from "@/components/sip-settings";
+import { emptyConfig, loadSipConfig, saveSipConfig, type SipConfig } from "@/lib/sip-store";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/calls")({
   head: () => ({
     meta: [
-      { title: "SilverCall Center — Silver Operations" },
+      { title: "SilverCall Center — WebRTC softphone" },
       {
         name: "description",
         content:
-          "Asterisk, FreePBX and VICIdial call operations: campaigns, queues, agents and dispositions on your own SIP infrastructure.",
+          "Connect your own SIP providers and let multiple agents place and receive calls straight from the browser over WebRTC.",
       },
-      { property: "og:title", content: "SilverCall Center — Silver Operations" },
-      { property: "og:description", content: "Authorized SIP call operations, self-hosted." },
+      { property: "og:title", content: "SilverCall Center — WebRTC softphone" },
+      {
+        property: "og:description",
+        content: "Bring your own SIP trunk and run multi-agent browser calling.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
   component: CallsPage,
 });
 
-function CallsPage() {
-  const { data: session } = useSession();
-  const integrations = useQuery({
-    queryKey: ["integrations"],
-    queryFn: () => fetchIntegrations(),
-    enabled: can(session?.user ?? null, "settings.view"),
-  });
-  const sip = (integrations.data ?? []).filter((i) => i.kind === "sip");
+function CallsInner() {
+  const [config, setConfig] = useState<SipConfig>(emptyConfig);
+  const [tab, setTab] = useState<"phone" | "providers">("phone");
+
+  useEffect(() => {
+    setConfig(loadSipConfig());
+  }, []);
+
+  const update = (next: SipConfig) => {
+    setConfig(next);
+    saveSipConfig(next);
+  };
 
   return (
-    <AppShell eyebrow="authorized calling" title="SilverCall Center">
-      <div className="space-y-6">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Metric label="SIP trunks / PBX links" value={String(sip.length)} />
-          <Metric label="Active campaigns" value="0" hint="Campaign engine lands in step 3" />
-          <Metric label="Agents online" value="0" hint="Requires a connected PBX" />
-          <Metric label="Calls today" value="0" hint="No call records yet" />
-        </div>
-
-        <Panel
-          title="PBX connections"
-          description="Asterisk AMI/ARI, FreePBX or VICIdial endpoints. Credentials are encrypted at rest and only ever used server-side."
-          actions={
-            <Link to="/settings" className="text-xs text-primary hover:underline">
-              Manage connections
-            </Link>
-          }
-        >
-          {sip.length === 0 ? (
-            <EmptyState
-              title="No PBX connected"
-              description="Add your Asterisk/FreePBX host, AMI port and credentials in Settings. Until a PBX is connected the dialer stays disabled — the panel will not pretend a call was placed."
-            />
-          ) : (
-            <ul className="divide-y divide-border">
-              {sip.map((i) => (
-                <li key={i.id} className="flex items-center justify-between py-3">
-                  <div>
-                    <p className="text-sm font-medium">{i.label}</p>
-                    <p className="font-mono text-xs text-muted-foreground">
-                      {i.config["host"]}:{i.config["port"] ?? "5038"}
-                    </p>
-                  </div>
-                  <StatusPill state={i.status === "connected" ? "ok" : "warn"}>
-                    {i.statusDetail ?? i.status}
-                  </StatusPill>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
-
-        <Panel
-          title="Compliance boundary"
-          description="Outbound dialing is gated on explicit permissions and consent state."
-        >
-          <ul className="grid gap-2 text-sm text-muted-foreground md:grid-cols-2">
-            <li>• Dialing requires the calls.dial capability per operator.</li>
-            <li>• Suppression and do-not-call state is shared with SilverLeads and SilverMailer.</li>
-            <li>• Custom caller ID is only offered when the trunk explicitly permits it.</li>
-            <li>• Every call-control action is written to the audit log.</li>
-          </ul>
-        </Panel>
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Metric label="SIP providers" value={String(config.providers.length)} />
+        <Metric label="Agent seats" value={String(config.agents.length)} />
+        <Metric label="Transport" value="WebRTC" hint="SIP over secure WebSocket" />
+        <Metric label="Concurrency" value="Per seat" hint="One registration per browser" />
       </div>
+
+      <div className="flex gap-2">
+        {(
+          [
+            ["phone", "Softphone"],
+            ["providers", "Providers & seats"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            onClick={() => setTab(id)}
+            className={cn(
+              "rounded-md border px-3 py-1.5 text-sm transition-colors",
+              tab === id
+                ? "border-primary/50 bg-primary/10 text-foreground"
+                : "border-border text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "phone" ? (
+        config.agents.length === 0 ? (
+          <Panel
+            title="No agent seats yet"
+            description="Add your SIP provider and one seat per agent, then register from this page to start calling."
+          >
+            <button
+              onClick={() => setTab("providers")}
+              className="text-sm text-primary hover:underline"
+            >
+              Configure providers & seats
+            </button>
+          </Panel>
+        ) : (
+          <Softphone config={config} />
+        )
+      ) : (
+        <SipSettings config={config} onChange={update} />
+      )}
+
+      <Panel
+        title="Compliance boundary"
+        description="Outbound dialing stays gated on explicit permissions and consent state."
+      >
+        <ul className="grid gap-2 text-sm text-muted-foreground md:grid-cols-2">
+          <li>• Dialing requires the calls.dial capability per operator.</li>
+          <li>• Suppression and do-not-call state is shared with SilverLeads and SilverMailer.</li>
+          <li>• Custom caller ID is only used when your trunk explicitly permits it.</li>
+          <li>
+            • Server-side call records land in{" "}
+            <Link to="/settings" className="text-primary hover:underline">
+              Settings
+            </Link>{" "}
+            once Postgres is connected.
+          </li>
+        </ul>
+      </Panel>
+    </div>
+  );
+}
+
+function CallsPage() {
+  return (
+    <AppShell eyebrow="authorized calling" title="SilverCall Center">
+      <ClientOnly fallback={<p className="label-eyebrow">Loading softphone…</p>}>
+        <CallsInner />
+      </ClientOnly>
     </AppShell>
   );
 }
