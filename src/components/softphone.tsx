@@ -50,7 +50,7 @@ export function Softphone({ config }: { config: SipConfig }) {
         actions={
           <StatusPill
             state={
-              phone.status === "registered" ? "ok" : phone.status === "failed" ? "bad" : "warn"
+              phone.status === "registered" ? "ok" : phone.status === "failed" ? "danger" : "warn"
             }
           >
             {phone.status === "registered"
